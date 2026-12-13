@@ -92,6 +92,7 @@ type zipGUI struct {
 	table               *goWidgets.Table
 	path                *goWidgets.Label
 	status              *goWidgets.Label
+	deleteButton        *goWidgets.Button
 	addFile             *goWidgets.Button
 	selectedFiles       *goWidgets.Label
 	archiveName         *goWidgets.Edit
@@ -122,6 +123,11 @@ func newZipGUI(app *goWidgets.App, win *goWidgets.Window) (*zipGUI, error) {
 	if err != nil {
 		return nil, err
 	}
+	deleteButton, err := win.AddButton("Удалить")
+	if err != nil {
+		return nil, err
+	}
+	deleteButton.Enabled.Set(false)
 	addFile, err := win.AddButton("Добавить файл…")
 	if err != nil {
 		return nil, err
@@ -199,7 +205,9 @@ func newZipGUI(app *goWidgets.App, win *goWidgets.Window) (*zipGUI, error) {
 		open.Top().Eq(win.Top().Plus(pad)),
 		testButton.Left().Eq(open.Right().Plus(pad)),
 		testButton.Top().Eq(open.Top()),
-		addFile.Left().Eq(testButton.Right().Plus(pad)),
+		deleteButton.Left().Eq(testButton.Right().Plus(pad)),
+		deleteButton.Top().Eq(open.Top()),
+		addFile.Left().Eq(deleteButton.Right().Plus(pad)),
 		addFile.Top().Eq(open.Top()),
 		status.Left().Eq(open.Left()),
 		status.Top().Eq(open.Bottom().Plus(pad)),
@@ -242,6 +250,7 @@ func newZipGUI(app *goWidgets.App, win *goWidgets.Window) (*zipGUI, error) {
 	}
 	open.HugWidth()
 	testButton.HugWidth()
+	deleteButton.HugWidth()
 	addFile.HugWidth()
 	browse.HugWidth()
 	chooseArchive.HugWidth()
@@ -255,7 +264,8 @@ func newZipGUI(app *goWidgets.App, win *goWidgets.Window) (*zipGUI, error) {
 
 	ui := &zipGUI{
 		app: app, win: win, table: table, path: pathLabel, status: status,
-		addFile: addFile, selectedFiles: selectedFiles, archiveName: archiveName,
+		deleteButton: deleteButton,
+		addFile:      addFile, selectedFiles: selectedFiles, archiveName: archiveName,
 		chooseArchive: chooseArchive, compression: compression, createArchiveButton: createArchiveButton,
 		dest: destination, mode: mode, extractButton: extractButton,
 		cancelButton: cancelButton, testButton: testButton,
@@ -288,6 +298,8 @@ func newZipGUI(app *goWidgets.App, win *goWidgets.Window) (*zipGUI, error) {
 	})
 	extractButton.Clicked.On(app.Scope(), func(goWidgets.ClickInfo) { ui.extract() })
 	testButton.Clicked.On(app.Scope(), func(goWidgets.ClickInfo) { ui.testArchive() })
+	deleteButton.Clicked.On(app.Scope(), func(goWidgets.ClickInfo) { ui.deleteSelected() })
+	table.Selected.On(app.Scope(), func(int) { ui.updateDeleteAvailability() })
 	cancelButton.Clicked.On(app.Scope(), func(goWidgets.ClickInfo) {
 		if ui.cancel != nil {
 			ui.cancel()
@@ -381,6 +393,63 @@ func (ui *zipGUI) testArchive() {
 				ui.app.QueueUpdate(func() { ui.status.Text.Set(message) })
 			}
 		}
+	}()
+}
+
+func (ui *zipGUI) updateDeleteAvailability() {
+	selected := ui.table.SelectedIndex()
+	visible := ui.visible()
+	_, updateSupported := engine.UpdateFormat(ui.archivePath)
+	ui.deleteButton.Enabled.Set(ui.tree != nil && ui.archivePath != "" &&
+		selected >= 0 && selected < len(visible) && !visible[selected].IsDir &&
+		updateSupported)
+}
+
+func (ui *zipGUI) deleteSelected() {
+	if ui.tree == nil || ui.archivePath == "" {
+		ui.status.Text.Set("Сначала откройте архив")
+		return
+	}
+	selected := ui.table.SelectedIndex()
+	visible := ui.visible()
+	if selected < 0 || selected >= len(visible) || visible[selected].IsDir {
+		ui.status.Text.Set("Выберите файл для удаления")
+		return
+	}
+	if _, ok := engine.UpdateFormat(ui.archivePath); !ok {
+		ui.status.Text.Set("Этот формат не поддерживает изменение")
+		return
+	}
+	entry := visible[selected]
+	name := entry.Name
+	if dir := strings.TrimPrefix(ui.nav.Path(), "/"); dir != "" {
+		name = path.Join(dir, name)
+	}
+	if !ui.win.Confirm("Удалить из архива", fmt.Sprintf("Удалить %q из архива?", name)) {
+		return
+	}
+	archivePath := ui.archivePath
+	ui.deleteButton.Enabled.Set(false)
+	ui.testButton.Enabled.Set(false)
+	ui.extractButton.Enabled.Set(false)
+	ui.status.Text.Set("Удаление из архива…")
+	go func() {
+		err := engine.Remove(archivePath, name)
+		ui.app.QueueUpdate(func() {
+			ui.testButton.Enabled.Set(true)
+			ui.extractButton.Enabled.Set(true)
+			if err != nil {
+				ui.status.Text.Set("Не удалось удалить: " + err.Error())
+				ui.updateDeleteAvailability()
+				return
+			}
+			if err := ui.open(archivePath); err != nil {
+				ui.status.Text.Set("Удалено, но не удалось обновить список: " + err.Error())
+				return
+			}
+			ui.status.Text.Set("Удалено: " + name)
+			ui.updateDeleteAvailability()
+		})
 	}()
 }
 
@@ -500,6 +569,7 @@ func (ui *zipGUI) open(file string) error {
 	ui.win.Title.Set("zipgui — " + filepath.Base(file))
 	ui.status.Text.Set(describe(filepath.Base(file), engine.SummaryOf(entries)))
 	ui.render()
+	ui.updateDeleteAvailability()
 	return nil
 }
 
@@ -622,6 +692,7 @@ func (ui *zipGUI) render() {
 		rows[i] = []string{name, humanSize(entry.Size), packed, modified, crc}
 	}
 	ui.table.SetRows(rows)
+	ui.updateDeleteAvailability()
 }
 
 // describe is the summary line for an opened archive. The packed size and

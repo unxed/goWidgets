@@ -65,6 +65,22 @@ func TestDescribeTestResults(t *testing.T) {
 	}
 }
 
+func TestUpdateAvailability(t *testing.T) {
+	for _, tc := range []struct {
+		filename string
+		want     bool
+	}{
+		{"sample.zip", true},
+		{"sample.tar.zst", true},
+		{"sample.7z", false},
+		{"sample.tar.bz2", false},
+	} {
+		if _, got := engine.UpdateFormat(tc.filename); got != tc.want {
+			t.Errorf("UpdateFormat(%q) = %v, want %v", tc.filename, got, tc.want)
+		}
+	}
+}
+
 func TestArchiveNavigationWindow(t *testing.T) {
 	t.Setenv("goWidgets_BACKEND", "headless")
 	archivePath := filepath.Join(t.TempDir(), "nested.zip")
