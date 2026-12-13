@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"hash/crc32"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -101,6 +102,56 @@ func TestCreateArchivesAndListsSelectedFiles(t *testing.T) {
 				t.Fatalf("List(%s) = %v, want first.txt (5 bytes) and second.txt (6 bytes)", ext, got)
 			}
 		})
+	}
+}
+
+func TestRemoveArchiveMember(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	for _, name := range []string{"sample.zip", "sample.tar.zst"} {
+		t.Run(name, func(t *testing.T) {
+			filename := packSample(t, name)
+			if err := Remove(filename, "a.txt"); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := List(context.Background(), filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := map[string]bool{}
+			for _, entry := range entries {
+				found[entry.Name] = true
+			}
+			if found["a.txt"] || !found["sub/b.txt"] {
+				t.Fatalf("entries after removal = %v, want only sub/b.txt retained", found)
+			}
+			fsys, err := archive.OpenFS(filename, archive.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer fsys.Close()
+			got, err := fs.ReadFile(fsys, "sub/b.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != "world!" {
+				t.Fatalf("retained contents = %q, want world!", got)
+			}
+		})
+	}
+}
+
+func TestRemoveUnsupportedFormatLeavesArchiveUnchanged(t *testing.T) {
+	filename := packSample(t, "sample.7z")
+	if err := Remove(filename, "a.txt"); err == nil {
+		t.Fatal("Remove(.7z) succeeded, want unsupported-format error")
+	}
+	entries, err := List(context.Background(), filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) == 0 {
+		t.Fatal("unsupported removal changed the archive")
 	}
 }
 

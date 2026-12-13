@@ -172,6 +172,27 @@ func List(ctx context.Context, path string) ([]Entry, error) {
 	return entries, nil
 }
 
+// Remove deletes one archive member. Formats without updater support are
+// rejected before opening the archive.
+func Remove(filename, name string) error {
+	if name == "" {
+		return fmt.Errorf("archive member name is empty")
+	}
+	if _, ok := UpdateFormat(filename); !ok {
+		return fmt.Errorf("archive format does not support modification: %s", filepath.Ext(filename))
+	}
+	updater, err := archive.NewUpdater(filename, archive.Options{})
+	if err != nil {
+		return err
+	}
+	removeErr := updater.Remove(name)
+	closeErr := updater.Close()
+	if removeErr != nil {
+		return removeErr
+	}
+	return closeErr
+}
+
 // SummaryOf counts the entries of a listing. Packed is the sum over the files
 // only when every file tells its packed size, otherwise -1: a partial sum
 // would show a compression ratio the archive does not have.

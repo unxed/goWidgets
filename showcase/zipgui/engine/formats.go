@@ -44,6 +44,19 @@ func WritableFormat(filename string) (Format, bool) {
 	return match, match.Ext != ""
 }
 
+// UpdateFormat finds the archive format and reports whether zipper can modify
+// an existing archive of that type.
+func UpdateFormat(filename string) (Format, bool) {
+	name := strings.ToLower(filepath.Base(filename))
+	var match Format
+	for _, f := range formats {
+		if len(f.Ext) > len(match.Ext) && strings.HasSuffix(name, f.Ext) {
+			match = f
+		}
+	}
+	return match, match.Ext != "" && match.Update
+}
+
 // Formats returns the archive formats zipgui knows, in the order a format
 // list shows them. The slice is a copy.
 func Formats() []Format {
