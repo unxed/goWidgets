@@ -52,7 +52,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libgtk-3-0 libglib2.0-0 xvfb stalonetray xdotool \
             scrot \
-            libqt6widgets6t64 libqt5widgets5t64 qt6-base-dev qtbase5-dev \
+            libqt6widgets6 libqt5widgets5 qt6-base-dev qtbase5-dev \
             qt6-translations-l10n qttranslations5-l10n
 
       # Formatting, vet and cross-compilation live in CI fast; this job
