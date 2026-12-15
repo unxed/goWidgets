@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/unxed/zipper/archive"
@@ -189,6 +190,67 @@ func Remove(filename, name string) error {
 	closeErr := updater.Close()
 	if removeErr != nil {
 		return removeErr
+	}
+	return closeErr
+}
+
+// Append adds a regular source file to the archive under name. Existing
+// members are preserved; duplicate names and unsupported formats are rejected.
+func Append(filename, source, name string) error {
+	if name == "" {
+		return fmt.Errorf("archive member name is empty")
+	}
+	if _, ok := UpdateFormat(filename); !ok {
+		return fmt.Errorf("archive format does not support modification: %s", filepath.Ext(filename))
+	}
+	archivePath, err := filepath.Abs(filename)
+	if err != nil {
+		return err
+	}
+	sourcePath, err := filepath.Abs(source)
+	if err != nil {
+		return err
+	}
+	if sourcePath == archivePath {
+		return fmt.Errorf("archive cannot be added to itself")
+	}
+	info, err := os.Stat(sourcePath)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("not a regular file: %s", source)
+	}
+	name = filepath.ToSlash(filepath.Clean(name))
+	if name == "." || name == ".." || strings.HasPrefix(name, "../") || strings.HasPrefix(name, "/") {
+		return fmt.Errorf("invalid archive member name: %s", name)
+	}
+	entries, err := List(context.Background(), archivePath)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name == name {
+			return fmt.Errorf("archive member already exists: %s", name)
+		}
+	}
+	file, err := os.Open(sourcePath)
+	if err != nil {
+		return err
+	}
+	updater, err := archive.NewUpdater(archivePath, archive.Options{})
+	if err != nil {
+		_ = file.Close()
+		return err
+	}
+	appendErr := updater.Append(name, info.Size(), file)
+	fileErr := file.Close()
+	closeErr := updater.Close()
+	if appendErr != nil {
+		return appendErr
+	}
+	if fileErr != nil {
+		return fileErr
 	}
 	return closeErr
 }

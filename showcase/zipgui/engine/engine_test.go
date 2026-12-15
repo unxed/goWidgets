@@ -155,6 +155,53 @@ func TestRemoveUnsupportedFormatLeavesArchiveUnchanged(t *testing.T) {
 	}
 }
 
+func TestAppendPreservesEntriesAndAddsFileInCurrentDirectory(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	for _, archiveName := range []string{"sample.zip", "sample.tar.zst"} {
+		t.Run(archiveName, func(t *testing.T) {
+			filename := packSample(t, archiveName)
+			source := filepath.Join(t.TempDir(), "new.txt")
+			write(t, source, "added")
+			if err := Append(filename, source, "sub/new.txt"); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := List(context.Background(), filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]int64{}
+			for _, entry := range entries {
+				got[entry.Name] = entry.Size
+			}
+			if got["a.txt"] != 5 || got["sub/b.txt"] != 6 || got["sub/new.txt"] != 5 || len(got) != 4 {
+				t.Fatalf("entries after append = %v, want original entries and sub/new.txt", got)
+			}
+			fsys, err := archive.OpenFS(filename, archive.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer fsys.Close()
+			data, err := fs.ReadFile(fsys, "sub/new.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != "added" {
+				t.Fatalf("appended contents = %q, want added", data)
+			}
+		})
+	}
+}
+
+func TestAppendRejectsDuplicateMember(t *testing.T) {
+	filename := packSample(t, "sample.zip")
+	source := filepath.Join(t.TempDir(), "a.txt")
+	write(t, source, "replacement")
+	if err := Append(filename, source, "a.txt"); err == nil {
+		t.Fatal("Append replaced an existing member")
+	}
+}
+
 func TestCreateRejectsUnsupportedCompressionLevel(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "a.txt")
 	write(t, source, "hello")
